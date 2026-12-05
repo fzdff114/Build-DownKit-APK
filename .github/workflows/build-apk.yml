@@ -9,6 +9,7 @@ on:
       - ".github/scripts/test_parallel_http.py"
       - "DownKit-Android/app/src/main/python/parallel_http.py"
       - ".github/workflows/build-apk.yml"
+      - ".github/patches/ui-polish-1.1.5.patch.gz.b64"
 
 permissions:
   contents: read
@@ -57,19 +58,29 @@ jobs:
           grep -Eq 'versionName = "1.1.(3|4)"' DownKit-Android/app/build.gradle.kts
           grep -q 'class BackgroundCropView' DownKit-Android/app/src/main/java/com/downkit/android/BackgroundCropView.kt
 
-      - name: Apply DownKit 1.1.4 fixes and parallel download feature
+      - name: Apply DownKit 1.1.5 fixes and parallel download feature
         shell: bash
         run: |
           set -euo pipefail
           python3 .github/scripts/patch_1_1_4.py
           python3 .github/scripts/patch_parallel_download.py
+          python3 - <<'PY'
+          import base64, gzip
+          from pathlib import Path
+          encoded = Path(".github/patches/ui-polish-1.1.5.patch.gz.b64").read_text(encoding="ascii").strip()
+          patch = gzip.decompress(base64.b64decode(encoded, validate=True))
+          Path("/tmp/downkit-ui-polish-1.1.5.patch").write_bytes(patch)
+          print(f"Decoded UI patch: {len(patch)} bytes")
+          PY
+          git apply --check --directory=DownKit-Android /tmp/downkit-ui-polish-1.1.5.patch
+          git apply --directory=DownKit-Android /tmp/downkit-ui-polish-1.1.5.patch
           MAIN="DownKit-Android/app/src/main/java/com/downkit/android/MainActivity.kt"
           STORE="DownKit-Android/app/src/main/java/com/downkit/android/DownloadTaskStore.kt"
           SERVICE="DownKit-Android/app/src/main/java/com/downkit/android/DownloadService.kt"
           PYTHON="DownKit-Android/app/src/main/python"
           GRADLE="DownKit-Android/app/build.gradle.kts"
-          grep -q 'versionCode = 9' "$GRADLE"
-          grep -q 'versionName = "1.1.4"' "$GRADLE"
+          grep -q 'versionCode = 10' "$GRADLE"
+          grep -q 'versionName = "1.1.5"' "$GRADLE"
           grep -q 'setSingleChoiceItems(labels, checked)' "$MAIN"
           grep -q 'showFormatPicker(kind)' "$MAIN"
           grep -Fq 'categoryButton("video", videoFormats.size, "视频选项")' "$MAIN"
@@ -79,8 +90,17 @@ jobs:
           grep -Fq 'FormatChoice("自动最佳画质 · 视频 + 音频"' "$MAIN"
           grep -Fq 'FormatChoice("仅音频 · 最佳可用音质"' "$MAIN"
           grep -Fq 'Regex("(?im)^App version:' "$MAIN"
-          grep -q 'ActivityResultContracts.GetContent()' "$MAIN"
-          grep -Fq 'backgroundPicker.launch("image/*")' "$MAIN"
+          grep -q 'ActivityResultContracts.OpenDocument()' "$MAIN"
+          grep -Fq 'backgroundPicker.launch(arrayOf("image/*"))' "$MAIN"
+          grep -Fq 'ImageDecoder.createSource(contentResolver, uri)' "$MAIN"
+          grep -Fq 'backgroundLoadGeneration' "$MAIN"
+          grep -Fq 'android.system.Os.rename' "$MAIN"
+          grep -Fq 'backgroundPreviewView' "$MAIN"
+          grep -Fq 'availableWidth' DownKit-Android/app/src/main/java/com/downkit/android/BackgroundCropView.kt
+          grep -Fq 'availableHeight' DownKit-Android/app/src/main/java/com/downkit/android/BackgroundCropView.kt
+          grep -Fq 'ic_nav_download' "$MAIN"
+          ! grep -Fq 'GitHub 项目发行版地址' "$MAIN"
+          ! grep -Fq '兼容大量媒体网站' "$MAIN"
           grep -Fq 'BackgroundCropView(this, bitmap, aspect)' "$MAIN"
           grep -Fq 'cropView.createCroppedBitmap()' "$MAIN"
           grep -Fq 'listOf("system" to "系统默认", "light" to "浅色", "dark" to "深色")' "$MAIN"
@@ -186,26 +206,26 @@ jobs:
           CERTS="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK")"
           grep -Fq "Signer #1 certificate SHA-256 digest: ca296e9535db5eb07e3bf852ea644cf5edd66154024d496dca74e565fd66ce24" <<< "$CERTS"
           BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
-          grep -Fq "versionCode='9' versionName='1.1.4'" <<< "$BADGING"
+          grep -Fq "versionCode='10' versionName='1.1.5'" <<< "$BADGING"
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/'
           ! unzip -l "$APK" | grep -Eq 'lib/(x86|x86_64|armeabi-v7a)/'
-          echo "APK metadata verified: app version 1.1.4, versionCode 9, ARM64 only."
+          echo "APK metadata verified: app version 1.1.5, versionCode 10, ARM64 only."
 
       - name: Package APK, source and checksums
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-package
-          cp DownKit-Android/app/build/outputs/apk/release/app-release.apk release-package/DownKit-1.1.4-arm64.apk
+          cp DownKit-Android/app/build/outputs/apk/release/app-release.apk release-package/DownKit-1.1.5-arm64.apk
           (cd DownKit-Android && zip -qr -X "$GITHUB_WORKSPACE/release-package/DownKit-Android-1.1.4-source.zip" . -x '*/build/*' '.gradle/*' '*/.cxx/*' 'local.properties')
-          (cd release-package && sha256sum DownKit-1.1.4-arm64.apk DownKit-Android-1.1.4-source.zip > SHA256SUMS.txt)
+          (cd release-package && sha256sum DownKit-1.1.5-arm64.apk DownKit-Android-1.1.4-source.zip > SHA256SUMS.txt)
           unzip -t release-package/DownKit-Android-1.1.4-source.zip >/dev/null
           ls -lh release-package/
 
       - name: Upload signed release package
         uses: actions/upload-artifact@v4
         with:
-          name: DownKit-1.1.4-release-package
+          name: DownKit-1.1.5-release-package
           path: release-package/*
           if-no-files-found: error
           retention-days: 30
